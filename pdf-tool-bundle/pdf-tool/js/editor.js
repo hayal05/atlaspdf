@@ -18,7 +18,7 @@ export async function pasteClipboardToPage(p) {
   const ar = im.naturalHeight / im.naturalWidth;
   let w = 0.3, h = w * ar * vis.width / vis.height;
   if (h > 0.6) { h = 0.6; w = h * vis.height / (ar * vis.width); }
-  const it = { type: 'image', bytes: new Uint8Array(bytes), mime, url, ar, x: (1 - w) / 2, y: (1 - h) / 2, w, h, opacity: 1 };
+  const it = { type: 'image', bytes: new Uint8Array(bytes), mime, url, originalBytes: new Uint8Array(bytes), originalMime: mime, appearance: 'original', ar, x: (1 - w) / 2, y: (1 - h) / 2, w, h, opacity: 1 };
   p.items ||= [];
   p.items.push(it);
 }
@@ -106,7 +106,7 @@ function select(it) {
   $('etxtctl').hidden = !(it && it.type === 'text');
   $('eannctl').hidden = !(it && (it.type === 'shape' || it.type === 'path'));
   $('edel').hidden = !it;
-  if (it?.type === 'image') $('eop').value = it.opacity;
+  if (it?.type === 'image') { $('eop').value = it.opacity; $('eoriginal').classList.toggle('active', it.appearance !== 'magic'); $('emagicColor').classList.toggle('active', it.appearance === 'magic'); $('eoriginal').setAttribute('aria-pressed', String(it.appearance !== 'magic')); $('emagicColor').setAttribute('aria-pressed', String(it.appearance === 'magic')); }
   if (it?.type === 'text') { $('esz').value = it.size; $('ecol').value = it.color; $('etxtbold').classList.toggle('active', !!it.bold); $('etxtitalic').classList.toggle('active', !!it.italic); $('etxtbold').setAttribute('aria-pressed', String(!!it.bold)); $('etxtitalic').setAttribute('aria-pressed', String(!!it.italic)); $('etxtunderline').classList.toggle('active', !!it.underline); $('etxtstrike').classList.toggle('active', !!it.strikethrough); $('etxtunderline').setAttribute('aria-pressed', String(!!it.underline)); $('etxtstrike').setAttribute('aria-pressed', String(!!it.strikethrough)); $('etxtalign').value = it.align || 'left'; $('etxtfont').value = it.fontFamily || 'Helvetica'; }
   if (it?.type === 'shape' || it?.type === 'path') $('eanncol').value = it.color;
 }
@@ -130,10 +130,60 @@ async function addImage(file) {
   const im = new Image(); im.src = url;
   try { await im.decode(); } catch { $('emsg').textContent = 'Couldn’t read that picture.'; return; }
   const ar = im.naturalHeight / im.naturalWidth, w = 0.3;
-  const it = { type: 'image', bytes, mime: file.type, url, ar, x: 0.1, y: 0.1, w, h: w * ar * vis.width / vis.height, opacity: 1 };
+  const it = { type: 'image', bytes, mime: file.type, url, originalBytes: new Uint8Array(bytes), originalMime: file.type, appearance: 'original', ar, x: 0.1, y: 0.1, w, h: w * ar * vis.width / vis.height, opacity: 1 };
   cur.items.push(it); mount(it); select(it);
 }
 
+
+
+async function applyImageAppearance(mode) {
+  const it = sel;
+  if (!it || it.type !== 'image' || it.appearance === mode) return;
+  try {
+    if (!it.originalBytes) { it.originalBytes = new Uint8Array(it.bytes); it.originalMime = it.mime; }
+    if (mode === 'original') {
+      it.bytes = new Uint8Array(it.originalBytes);
+      it.mime = it.originalMime || 'image/png';
+      it.url = URL.createObjectURL(new Blob([it.bytes], { type: it.mime }));
+    } else {
+      if (!it.magicBytes) {
+        const source = new Blob([it.originalBytes], { type: it.originalMime || it.mime });
+        const image = new Image(), sourceUrl = URL.createObjectURL(source);
+        image.src = sourceUrl;
+        try { await image.decode(); } finally { URL.revokeObjectURL(sourceUrl); }
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(image, 0, 0);
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height), data = pixels.data;
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          const contrast = (v) => Math.max(0, Math.min(255, (v - 128) * 1.22 + 128));
+          const base = contrast(luminance);
+          const paperLift = Math.max(0, Math.min(0.24, (luminance - 185) / 290));
+          data[i] = Math.min(255, base + (contrast(r) - base) * 1.18 + (255 - base) * paperLift);
+          data[i + 1] = Math.min(255, base + (contrast(g) - base) * 1.18 + (255 - base) * paperLift);
+          data[i + 2] = Math.min(255, base + (contrast(b) - base) * 1.18 + (255 - base) * paperLift);
+        }
+        ctx.putImageData(pixels, 0, 0);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (!blob) throw new Error('Could not enhance this image.');
+        it.magicBytes = new Uint8Array(await blob.arrayBuffer());
+      }
+      it.bytes = new Uint8Array(it.magicBytes);
+      it.mime = 'image/png';
+      it.url = URL.createObjectURL(new Blob([it.bytes], { type: it.mime }));
+    }
+    it.appearance = mode;
+    const preview = it.el?.querySelector('img');
+    if (preview) preview.src = it.url;
+    select(it);
+    $('emsg').textContent = mode === 'magic' ? 'Magic Color applied. Choose Done to keep it in the PDF.' : 'Original appearance restored.';
+  } catch (err) {
+    $('emsg').textContent = err.message || 'Unable to change the image appearance.';
+  }
+}
 
 function addText() {
   const it = { type: 'text', text: 'Text', size: 18, color: '#000000', fontFamily: 'Helvetica', x: 0.1, y: 0.1, w: 0.2, h: 0.04 };
@@ -142,6 +192,8 @@ function addText() {
 }
 
 $('eimg').onclick = () => $('epick').click();
+$('eoriginal').onclick = () => applyImageAppearance('original');
+$('emagicColor').onclick = () => applyImageAppearance('magic');
 $('eautoCrop').onclick = () => openImageCrop('auto');
 $('efreeCrop').onclick = () => openImageCrop('manual');
 $('imageCropCancelBottom').onclick = closeCrop;
@@ -383,7 +435,7 @@ $('imageCropApply').onclick=async()=>{
     const pts=cropPoints.map(([x,y])=>[x*sx,y*sy]);
     const out=perspectiveWarp(src,pts),blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
     if(!blob)throw Error('Could not create the cropped image.');
-    cropItem.bytes=new Uint8Array(await blob.arrayBuffer());cropItem.mime='image/png';cropItem.url=URL.createObjectURL(blob);
+    cropItem.bytes=new Uint8Array(await blob.arrayBuffer());cropItem.mime='image/png';cropItem.originalBytes=new Uint8Array(cropItem.bytes);cropItem.originalMime='image/png';cropItem.magicBytes=null;cropItem.appearance='original';cropItem.url=URL.createObjectURL(blob);
     cropItem.ar=out.height/out.width;cropItem.w=Math.min(cropItem.w,1-cropItem.x);cropItem.h=cropItem.w*cropItem.ar*vis.width/vis.height;
     if(cropItem.y+cropItem.h>1)cropItem.y=Math.max(0,1-cropItem.h);
     const im=cropItem.el.querySelector('img');im.src=cropItem.url;place(cropItem);closeCrop();$('emsg').textContent='Image crop applied. Choose Done to keep it in the PDF.';
