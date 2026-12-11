@@ -8,59 +8,115 @@ const list = $('convertFileList');
 const run = $('convertRun');
 let mode = 'word';
 let files = [];
-let previewPdf = null;
-let previewPage = 1;
-let previewToken = 0;
 
 const imageTypes = new Set(['image/jpeg','image/png','image/webp','image/gif','image/bmp']);
 
 function setStatus(message, error = false) {
+  if(pageMode){setWorkspaceStatus(message,error);return;}
   $('convertStatus').textContent = message;
   $('convertStatus').className = 'convert-status' + (error ? ' error' : '');
+}
+const workspace = $('conversionWorkspace');
+const workspacePicker = $('conversionWorkspacePicker');
+const previewCanvas = $('conversionPreviewCanvas');
+let previewPdf = null;
+let previewPage = 1;
+let pageMode = false;
+function setWorkspaceStatus(message,error=false){
+  const node=$('conversionWorkspaceStatus');
+  node.textContent=message;
+  node.className='conversion-workspace-status'+(error?' error':'');
+}
+async function renderWorkspacePage(){
+  if(!previewPdf) return;
+  const page=await previewPdf.getPage(previewPage);
+  const viewport=page.getViewport({scale:Math.min(1.25,Math.max(.65,(window.innerWidth-390)/900))});
+  const ratio=window.devicePixelRatio||1;
+  previewCanvas.width=Math.ceil(viewport.width*ratio);
+  previewCanvas.height=Math.ceil(viewport.height*ratio);
+  previewCanvas.style.width=viewport.width+'px';
+  previewCanvas.style.height=viewport.height+'px';
+  const context=previewCanvas.getContext('2d');
+  context.setTransform(ratio,0,0,ratio,0,0);
+  await page.render({canvasContext:context,viewport}).promise;
+  previewCanvas.hidden=false;
+  $('conversionPreviewEmpty').hidden=true;
+  $('conversionPageLabel').textContent=`Page ${previewPage} of ${previewPdf.numPages}`;
+  $('conversionPrevPage').disabled=previewPage<=1;
+  $('conversionNextPage').disabled=previewPage>=previewPdf.numPages;
+  page.cleanup?.();
+}
+async function loadWorkspacePreview(file){
+  try{
+    await previewPdf?.destroy();
+    previewPdf=null; previewPage=1;
+    const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())});
+    previewPdf=await task.promise;
+    $('conversionPageLabel').textContent=`Page 1 of ${previewPdf.numPages}`;
+    $('conversionPrevPage').disabled=true;
+    $('conversionNextPage').disabled=previewPdf.numPages<=1;
+    await renderWorkspacePage();
+  }catch(error){
+    setWorkspaceStatus(error?.name==='PasswordException'?'This PDF is password-protected and cannot be previewed.':(error.message||'Could not preview this PDF.'),true);
+  }
+}
+function closeWorkspace(){
+  workspace.hidden=true;
+  document.body.classList.remove('conversion-workspace-active');
+  previewPdf?.destroy().catch(()=>{});
+  previewPdf=null; files=[]; picker.value=''; workspacePicker.value='';
+  previewCanvas.hidden=true; $('conversionPreviewEmpty').hidden=false;
+  $('conversionPreviewEmpty').querySelector('strong').textContent='Your document preview will appear here';
+  $('conversionPreviewEmpty').querySelector('small').textContent='Upload a PDF to see its pages';
+  $('conversionPageLabel').textContent='No document';
+  setWorkspaceStatus('Choose a PDF to begin.');
 }
 function openConverter(type) {
   mode = type;
   files = [];
   picker.value = '';
+  pageMode = type === 'pdf-image' || type === 'pdf-word';
+  if(pageMode){
+    dialog.hidden=true;
+    workspace.hidden=false;
+    $('conversionWorkspaceTitle').textContent=type==='pdf-image'?'PDF to JPG':'PDF to Word';
+    $('conversionSettingsTitle').textContent=type==='pdf-image'?'Image settings':'Word conversion';
+    $('conversionSettingsDescription').textContent=type==='pdf-image'?'Choose how your pages should be exported.':'Create an editable Word document from selectable PDF text.';
+    $('conversionFormatField').hidden=type!=='pdf-image';
+    $('conversionScaleField').hidden=type!=='pdf-image';
+    $('conversionWordInfo').hidden=type!=='pdf-word';
+    $('conversionRun').textContent=type==='pdf-image'?'Convert to images':'Convert to Word';
+    $('conversionRunTop').textContent=type==='pdf-image'?'Convert to images':'Convert to Word';
+    $('conversionWorkspaceFile').textContent='Choose a PDF to begin';
+    $('conversionRun').disabled=true;
+    $('conversionRunTop').disabled=true;
+    $('conversionPageLabel').textContent='No document';
+    $('conversionPrevPage').disabled=true;$('conversionNextPage').disabled=true;
+    previewCanvas.hidden=true;$('conversionPreviewEmpty').hidden=false;
+    setWorkspaceStatus('Choose a PDF to begin.');
+    workspacePicker.value='';
+    workspacePicker.click();
+    return;
+  }
   picker.multiple = type === 'image';
   picker.accept = type === 'word'
     ? '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    : (type === 'pdf-image' || type === 'pdf-word') ? '.pdf,application/pdf' : 'image/*';
-  $('convertTitle').textContent = type === 'word' ? 'Word to PDF' : type === 'image' ? 'Image to PDF' : type === 'pdf-word' ? 'PDF to Word' : 'PDF to JPG';
+    : 'image/*';
+  $('convertTitle').textContent = type === 'word' ? 'Word to PDF' : 'Image to PDF';
   $('convertDescription').textContent = type === 'word'
     ? 'Select a .docx document and convert it into a PDF.'
-    : type === 'image'
-      ? 'Select JPG, PNG or other common images. Each image becomes a page in one PDF.'
-      : type === 'pdf-word' ? 'Extract selectable text from a PDF and create an editable Word document. Scanned pages need OCR.' : 'Convert every page of a PDF into a separate JPG or PNG image. All pages are delivered together in a ZIP file.';
-  $('convertDropTitle').textContent = type === 'word' ? 'Choose a Word document' : type === 'image' ? 'Choose images' : 'Choose a PDF';
-  $('convertDropHint').textContent = type === 'word'
-    ? 'DOCX files · one document at a time'
-    : type === 'image'
-      ? 'JPG, PNG, WEBP, GIF and BMP · multiple files'
-      : 'PDF files · one document at a time';
-  $('convertNote').hidden = type !== 'word' && type !== 'pdf-image' && type !== 'pdf-word';
-  $('convertNote').textContent = type === 'word'
-    ? 'Word conversion supports .docx files. Legacy .doc files are not supported.'
-    : type === 'pdf-word' ? 'Works with selectable text. Scanned/image-only PDFs need OCR, which is not included in this tool.' : 'Your PDF is processed locally in your browser. Each page becomes a separate image in one ZIP archive.';
-  $('pdfImageOptions').hidden = type !== 'pdf-image';
+    : 'Select JPG, PNG or other common images. Each image becomes a page in one PDF.';
+  $('convertDropTitle').textContent = type === 'word' ? 'Choose a Word document' : 'Choose images';
+  $('convertDropHint').textContent = type === 'word' ? 'DOCX files · one document at a time' : 'JPG, PNG, WEBP, GIF and BMP · multiple files';
+  $('convertNote').hidden = type !== 'word';
+  $('convertNote').textContent='Word conversion supports .docx files. Legacy .doc files are not supported.';
+  $('pdfImageOptions').hidden=true;
   list.hidden = type !== 'image';
   list.replaceChildren();
-  run.textContent = type === 'word' ? 'Convert to PDF' : type === 'image' ? 'Create PDF' : type === 'pdf-word' ? 'Convert to Word' : 'Convert to images';
+  run.textContent = type === 'word' ? 'Convert to PDF' : 'Create PDF';
   run.disabled = true;
   setStatus('');
   dialog.hidden = false;
-  const hasPdfPreview = type === 'pdf-image' || type === 'pdf-word';
-  $('convertPreviewPanel').hidden = !hasPdfPreview;
-  $('conversionWorkspaceGrid').classList.toggle('single-panel', !hasPdfPreview);
-  document.body.classList.add('conversion-workspace-open');
-  $('convertPreviewEmpty').hidden = false;
-  $('convertPreviewCanvas').hidden = true;
-  $('convertPreviewMeta').textContent = 'Upload a PDF to preview its pages';
-  $('convertPageCount').textContent = '— / —';
-  $('convertPrevPage').disabled = $('convertNextPage').disabled = true;
-  $('convertPreviewEmpty').querySelector('strong').textContent = 'Your document preview will appear here';
-  $('convertPreviewEmpty').querySelector('small').textContent = 'Choose a PDF to get started';
-  if (previewPdf) { previewPdf.destroy(); previewPdf = null; }
 }
 function renderFiles() {
   list.replaceChildren();
@@ -90,7 +146,7 @@ function renderFiles() {
   run.disabled = !files.length;
   $('convertDropTitle').textContent = files.length ? 'Add more images' : 'Choose images';
 }
-picker.addEventListener('change', async () => {
+picker.addEventListener('change', () => {
   const selected = [...picker.files];
   if (mode === 'word') {
     const file = selected[0];
@@ -112,52 +168,7 @@ picker.addEventListener('change', async () => {
     setStatus(rejected ? `${rejected} unsupported file(s) skipped. Use JPG, PNG, WEBP, GIF or BMP.` : '');
   }
   picker.value = '';
-  if ((mode === 'pdf-image' || mode === 'pdf-word') && files[0]) await loadPreview(files[0]);
 });
-
-async function loadPreview(file) {
-  const token = ++previewToken;
-  if (previewPdf) { try { await previewPdf.destroy(); } catch {} previewPdf = null; }
-  $('convertPreviewEmpty').hidden = false;
-  $('convertPreviewCanvas').hidden = true;
-  $('convertPreviewEmpty').querySelector('strong').textContent = 'Preparing preview…';
-  $('convertPreviewEmpty').querySelector('small').textContent = file.name;
-  try {
-    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
-    const pdf = await task.promise;
-    if (token !== previewToken) { await pdf.destroy(); return; }
-    previewPdf = pdf;
-    previewPage = 1;
-    $('convertPreviewMeta').textContent = file.name;
-    await renderPreviewPage();
-  } catch (error) {
-    $('convertPreviewEmpty').hidden = false;
-    $('convertPreviewEmpty').querySelector('strong').textContent = 'Preview unavailable';
-    $('convertPreviewEmpty').querySelector('small').textContent = error?.name === 'PasswordException' ? 'This PDF is password-protected.' : 'The PDF could not be previewed.';
-  }
-}
-async function renderPreviewPage() {
-  if (!previewPdf) return;
-  const page = await previewPdf.getPage(previewPage);
-  const canvas = $('convertPreviewCanvas');
-  const stage = canvas.parentElement;
-  const base = page.getViewport({ scale: 1 });
-  const scale = Math.min((stage.clientWidth - 48) / base.width, (stage.clientHeight - 48) / base.height, 1.5);
-  const viewport = page.getViewport({ scale: Math.max(.2, scale) });
-  const context = canvas.getContext('2d');
-  canvas.width = Math.ceil(viewport.width);
-  canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvasContext: context, viewport }).promise;
-  $('convertPreviewEmpty').hidden = true;
-  canvas.hidden = false;
-  $('convertPageCount').textContent = `${previewPage} / ${previewPdf.numPages}`;
-  $('convertPrevPage').disabled = previewPage <= 1;
-  $('convertNextPage').disabled = previewPage >= previewPdf.numPages;
-}
-$('convertPrevPage').addEventListener('click', async () => { if (previewPdf && previewPage > 1) { previewPage--; await renderPreviewPage(); } });
-$('convertNextPage').addEventListener('click', async () => { if (previewPdf && previewPage < previewPdf.numPages) { previewPage++; await renderPreviewPage(); } });
-window.addEventListener('resize', () => { if (previewPdf && !dialog.hidden) renderPreviewPage(); });
-
 function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -325,17 +336,20 @@ async function pdfToImages(file) {
   }
 }
 run.addEventListener('click', async () => {
-  if(!files.length || run.disabled) return;
-  run.disabled=true; $('convertCancel').disabled=true; $('convertClose').disabled=true;
+  if(!files.length || (pageMode ? $('conversionRun').disabled : run.disabled)) return;
+  if(pageMode){$('conversionRun').disabled=true;$('conversionRunTop').disabled=true;setWorkspaceStatus('Preparing your document…');}
+  else {run.disabled=true; $('convertCancel').disabled=true; $('convertClose').disabled=true;}
   try {
     const file=files[0];
     if (mode === 'pdf-image') {
+      const format=$('workspacePdfImageFormat').value; const scale=$('workspacePdfImageScale').value;
+      $('pdfImageFormat').value=format; $('pdfImageScale').value=scale;
       const pages = await pdfToImages(file);
-      setStatus(`${pages} page image${pages === 1 ? '' : 's'} created. Your ZIP download has started.`);
+      if(pageMode)setWorkspaceStatus(`${pages} page images created. Your ZIP download has started.`); else setStatus(`${pages} page image${pages === 1 ? '' : 's'} created. Your ZIP download has started.`);
     } else if (mode === 'pdf-word') {
       const blob = await pdfToWord(file);
       downloadBlob(blob, file.name.replace(/\.pdf$/i, '') + '.docx');
-      setStatus('Editable Word document created. Your download has started.');
+      if(pageMode)setWorkspaceStatus('Editable Word document created. Your download has started.'); else setStatus('Editable Word document created. Your download has started.');
     } else {
       const blob=mode==='word'?await wordToPdf(file):await imagesToPdf();
       const name=mode==='word'?file.name.replace(/\.docx$/i,'')+'.pdf':'images-to-pdf.pdf';
@@ -344,15 +358,28 @@ run.addEventListener('click', async () => {
     }
   } catch(error) {
     console.error(error);
-    setStatus(error.message || 'Could not convert this document. Please try again.',true);
+    if(pageMode)setWorkspaceStatus(error.message || 'Could not convert this document. Please try again.',true); else setStatus(error.message || 'Could not convert this document. Please try again.',true);
   } finally {
-    run.disabled=false; $('convertCancel').disabled=false; $('convertClose').disabled=false;
+    if(pageMode){$('conversionRun').disabled=false;$('conversionRunTop').disabled=false;} else {run.disabled=false; $('convertCancel').disabled=false; $('convertClose').disabled=false;}
   }
 });
-function closeDialog(){ dialog.hidden=true; files=[]; picker.value=''; setStatus(''); document.body.classList.remove('conversion-workspace-open'); previewToken++; if (previewPdf) { previewPdf.destroy(); previewPdf = null; } }
+function closeDialog(){ dialog.hidden=true; files=[]; picker.value=''; setStatus(''); }
+$('conversionChoose').addEventListener('click',()=>workspacePicker.click());
+$('conversionRun').addEventListener('click',()=>run.click());
+$('conversionRunTop').addEventListener('click',()=>run.click());
+$('conversionBack').addEventListener('click',closeWorkspace);
+workspacePicker.addEventListener('change',async()=>{
+  const file=workspacePicker.files?.[0]; workspacePicker.value=''; if(!file)return;
+  if(file.type!=='application/pdf'&&!/\\.pdf$/i.test(file.name)){setWorkspaceStatus('Please choose a PDF document.',true);return;}
+  files=[file]; $('conversionWorkspaceFile').textContent=file.name;
+  $('conversionRun').disabled=false;$('conversionRunTop').disabled=false;run.disabled=false;
+  setWorkspaceStatus('Loading page preview…'); await loadWorkspacePreview(file);
+  if(previewPdf)setWorkspaceStatus(`${previewPdf.numPages} page${previewPdf.numPages===1?'':'s'} ready to convert.`);
+});
+$('conversionPrevPage').addEventListener('click',async()=>{if(previewPdf&&previewPage>1){previewPage--;await renderWorkspacePage();}});
+$('conversionNextPage').addEventListener('click',async()=>{if(previewPdf&&previewPage<previewPdf.numPages){previewPage++;await renderWorkspacePage();}});
 $('convertClose').addEventListener('click',closeDialog);
-$('convertBack').addEventListener('click',closeDialog);
 $('convertCancel').addEventListener('click',closeDialog);
-
+dialog.addEventListener('click',event=>{if(event.target===dialog)closeDialog();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!dialog.hidden)closeDialog();});
 window.AtlasPDFOpenConverter=openConverter;
