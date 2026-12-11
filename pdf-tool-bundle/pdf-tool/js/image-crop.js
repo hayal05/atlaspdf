@@ -15,7 +15,7 @@ let previewScale = 1;
 
 function status(message,error=false){const el=$('imageCropWorkspaceStatus');el.textContent=message;el.classList.toggle('error',error);}
 function setHomeState(){const conversion=$('conversionWorkspace'),pdfWorkspace=$('documentWorkspace');const active=!workspace.hidden;document.body.classList.toggle('image-crop-workspace-active',active);if(active){$('homeHub').hidden=true;if(conversion)conversion.hidden=true;if(pdfWorkspace)pdfWorkspace.hidden=true;}}
-function openWorkspace(){workspace.hidden=false;setHomeState();status('Choose an image to begin.');}
+function openWorkspace(){workspace.hidden=false;setHomeState();status('Choose an image to begin.');picker.value='';picker.click();}
 function releaseCurrentImage(){if(sourceImage?.src?.startsWith('blob:'))URL.revokeObjectURL(sourceImage.src);}
 function closeWorkspace(){releaseCurrentImage();workspace.hidden=true;document.body.classList.remove('image-crop-workspace-active');$('homeHub').hidden=false;sourceImage=null;points=[];picker.value='';wrap.hidden=true;empty.hidden=false;setControls(false);$('imageCropFileName').textContent='Upload an image to begin';$('imageCropDimensions').textContent='No image selected';}
 function setControls(enabled){for(const id of ['imageCropAuto','imageCropFree','imageCropOriginal','imageCropMagic','imageCropApplyWorkspace','imageCropDownload','imageCropDownloadTop'])$(id).disabled=!enabled;}
