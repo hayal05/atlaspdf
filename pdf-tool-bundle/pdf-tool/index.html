@@ -281,12 +281,13 @@
     <strong class="editor-title">Edit PDF page</strong>
     <button id="eimg">＋ Picture</button><button id="etxt">＋ Text</button><button id="ehighlight" type="button" aria-pressed="false">▰ Highlight</button><button id="erectangle" type="button" aria-pressed="false">□ Rectangle</button><button id="efreehand" type="button" aria-pressed="false">✎ Draw</button>
     <span id="eannctl" hidden><label>Color <input id="eanncol" type="color" value="#ffdf45"></label></span>
-    <span id="eimgctl" hidden><label>Opacity <input id="eop" type="range" min="0.1" max="1" step="0.05"></label></span>
+    <span id="eimgctl" hidden><label>Opacity <input id="eop" type="range" min="0.1" max="1" step="0.05"></label><button id="eoriginal" type="button" class="image-appearance active" aria-pressed="true">Original</button><button id="emagicColor" type="button" class="image-appearance" aria-pressed="false">Magic Color</button><button id="eautoCrop" type="button">Auto crop</button><button id="efreeCrop" type="button">Free crop</button></span>
     <span id="etxtctl" hidden><label>Size <input id="esz" type="number" min="4" max="300" style="width:64px"></label> <label>Color <input id="ecol" type="color"></label><button id="etxtbold" type="button" aria-pressed="false" title="Bold text"><strong>B</strong></button><button id="etxtitalic" type="button" aria-pressed="false" title="Italic text"><em>I</em></button><button id="etxtunderline" type="button" aria-pressed="false" title="Underline text"><u>U</u></button><button id="etxtstrike" type="button" aria-pressed="false" title="Strikethrough text"><s>S</s></button><label>Font <select id="etxtfont"><option value="Helvetica">Helvetica</option><option value="Times">Times New Roman</option><option value="Courier">Courier New</option></select></label> <label>Align <select id="etxtalign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label></span>
     <button id="edel" hidden>Delete item</button><span id="emsg"></span><button id="edone" class="button button-primary">Done</button>
   </div>
   <div id="escroll"><div id="stage"><canvas id="ecanvas"></canvas><div id="layer"></div></div></div>
   <input type="file" id="epick" accept="image/png,image/jpeg" hidden>
+<section id="imageCropDialog" class="image-crop-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="imageCropTitle"><div class="image-crop-card"><header><div><h2 id="imageCropTitle">Crop image</h2><p id="imageCropHint"></p></div><button id="imageCropCancel" type="button" aria-label="Cancel crop">×</button></header><div class="image-crop-stage"><canvas id="imageCropCanvas"></canvas><svg id="imageCropOverlay" aria-label="Four draggable crop corners"></svg></div><footer><button id="imageCropCancelBottom" type="button">Cancel</button><button id="imageCropApply" type="button">Apply crop</button></footer></div></section>
 </div>
 <div id="msg" role="status" aria-live="polite"></div>
 <script src="vendor/pdf-lib.min.js"></script>
@@ -297,5 +298,22 @@
 <script type="module" src="js/protect-pdf.js"></script>
 <script type="module" src="js/ocr-pdf.js"></script>
 <script type="module" src="js/repair-pdf.js"></script>
+<style>
+.image-crop-dialog{position:fixed;inset:0;z-index:220;display:grid;place-items:center;padding:18px;background:rgba(13,24,44,.66);backdrop-filter:blur(7px)}
+.image-crop-dialog[hidden]{display:none!important}
+.image-crop-card{width:min(980px,100%);max-height:94vh;overflow:auto;padding:18px;border:1px solid #dce4f0;border-radius:18px;background:#fff;box-shadow:0 24px 80px rgba(0,0,0,.28)}
+.image-crop-card header,.image-crop-card footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.image-crop-card h2{margin:0;color:#17243b;font-size:18px}.image-crop-card p{margin:5px 0 0;color:#68778f;font-size:12px}
+.image-crop-card header>button{width:36px;height:36px;border:1px solid #e1e7f0;border-radius:10px;background:#f8faff;font-size:22px}
+.image-crop-stage{position:relative;display:grid;place-items:center;max-height:72vh;overflow:hidden;margin:16px 0;background:#e9eef6;border-radius:12px}
+.image-crop-stage canvas{display:block;max-width:100%;max-height:68vh;object-fit:contain}
+.image-crop-stage svg{position:absolute;width:min(100%,900px);height:100%;max-height:68vh;touch-action:none;overflow:visible}
+.image-crop-card footer{justify-content:flex-end}.image-crop-card footer button{min-height:40px;padding:0 16px;border:1px solid #dce4f0;border-radius:10px;background:#f7f9fd;color:#40516e;font-weight:700}
+#imageCropApply{border-color:#315fe8;background:#315fe8;color:#fff}
+#eimgctl button{min-height:30px;padding:0 9px;border:1px solid #dce4f0;border-radius:8px;background:#f8faff;color:#365fe5;font-size:11px;font-weight:700}
+@media(max-width:640px){.image-crop-card{padding:12px}.image-crop-stage{margin:12px 0}.image-crop-stage canvas{max-height:62vh}.image-crop-stage svg{max-height:62vh}}
+#eimgctl .image-appearance{border-color:#dce4f0;background:#f8faff;color:#53647e}
+#eimgctl .image-appearance.active{border-color:#315fe8;background:#eaf0ff;color:#244fc9;box-shadow:inset 0 0 0 1px #315fe8}
+</style>
 </body>
 </html>
