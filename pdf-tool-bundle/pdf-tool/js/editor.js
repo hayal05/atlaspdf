@@ -142,6 +142,9 @@ function addText() {
 }
 
 $('eimg').onclick = () => $('epick').click();
+$('eautoCrop').onclick = () => openImageCrop('auto');
+$('efreeCrop').onclick = () => openImageCrop('manual');
+$('imageCropCancelBottom').onclick = closeCrop;
 $('epick').onchange = e => { if (e.target.files[0]) addImage(e.target.files[0]); e.target.value = ''; };
 $('etxt').onclick = addText;
 $('edone').onclick = close;
@@ -299,3 +302,84 @@ export async function drawItems(out, pg, p, font) {
     }
   }
 }
+
+
+// Image crop tools: automatic content bounds and four-corner perspective correction.
+let cropItem = null, cropMode = null, cropImage = null, cropPoints = [];
+function imageFromItem(it) { return new Promise((resolve,reject)=>{ const im=new Image(); im.onload=()=>resolve(im); im.onerror=reject; im.src=it.url; }); }
+function detectImageBounds(canvas) {
+  const ctx=canvas.getContext('2d',{willReadFrequently:true}), w=canvas.width, h=canvas.height;
+  const data=ctx.getImageData(0,0,w,h).data;
+  const sample=(x,y)=>{const i=(y*w+x)*4;return [data[i],data[i+1],data[i+2]];};
+  const corners=[[2,2],[w-3,2],[2,h-3],[w-3,h-3]].map(([x,y])=>sample(x,y));
+  const bg=[0,1,2].map(k=>corners.reduce((s,c)=>s+c[k],0)/corners.length);
+  let minX=w,minY=h,maxX=-1,maxY=-1;
+  const step=Math.max(1,Math.floor(Math.max(w,h)/1400));
+  for(let y=0;y<h;y+=step) for(let x=0;x<w;x+=step){
+    const i=(y*w+x)*4, a=data[i+3]; if(a<12) continue;
+    const d=Math.abs(data[i]-bg[0])+Math.abs(data[i+1]-bg[1])+Math.abs(data[i+2]-bg[2]);
+    if(d>54){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+  }
+  if(maxX<0 || (maxX-minX)<w*.08 || (maxY-minY)<h*.08) return [0,0,w,h];
+  const pad=Math.max(2,Math.round(Math.min(w,h)*.006));
+  return [Math.max(0,minX-pad),Math.max(0,minY-pad),Math.min(w,maxX+pad),Math.min(h,maxY+pad)];
+}
+function solveLinear(A,b){
+  const n=b.length, m=A.map((r,i)=>[...r,b[i]]);
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(m[r][c])>Math.abs(m[p][c]))p=r;
+    [m[c],m[p]]=[m[p],m[c]]; if(Math.abs(m[c][c])<1e-10) throw Error('Invalid crop corners');
+    const d=m[c][c];for(let j=c;j<=n;j++)m[c][j]/=d;
+    for(let r=0;r<n;r++)if(r!==c){const f=m[r][c];for(let j=c;j<=n;j++)m[r][j]-=f*m[c][j];}}
+  return m.map(r=>r[n]);
+}
+function perspectiveWarp(source, pts){
+  const [tl,tr,br,bl]=pts;
+  const width=Math.max(2,Math.round(Math.max(Math.hypot(tr[0]-tl[0],tr[1]-tl[1]),Math.hypot(br[0]-bl[0],br[1]-bl[1]))));
+  const height=Math.max(2,Math.round(Math.max(Math.hypot(bl[0]-tl[0],bl[1]-tl[1]),Math.hypot(br[0]-tr[0],br[1]-tr[1]))));
+  const dst=[[0,0],[width-1,0],[width-1,height-1],[0,height-1]], A=[], b=[];
+  pts.forEach(([x,y],i)=>{const [u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v);});
+  const q=solveLinear(A,b), out=document.createElement('canvas');out.width=width;out.height=height;
+  const src=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height);
+  const result=out.getContext('2d').createImageData(width,height);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const den=q[6]*x+q[7]*y+1, sx=(q[0]*x+q[1]*y+q[2])/den, sy=(q[3]*x+q[4]*y+q[5])/den;
+    const ix=Math.max(0,Math.min(source.width-1,Math.round(sx))),iy=Math.max(0,Math.min(source.height-1,Math.round(sy)));
+    const si=(iy*source.width+ix)*4,di=(y*width+x)*4;
+    result.data[di]=src.data[si];result.data[di+1]=src.data[si+1];result.data[di+2]=src.data[si+2];result.data[di+3]=src.data[si+3];
+  }
+  out.getContext('2d').putImageData(result,0,0);return out;
+}
+function closeCrop(){ $('imageCropDialog').hidden=true; cropItem=null; cropImage=null; }
+async function openImageCrop(mode){
+  if(!sel || sel.type!=='image') return;
+  cropItem=sel;cropMode=mode;cropImage=await imageFromItem(sel);
+  const c=$('imageCropCanvas'), maxW=Math.min(innerWidth-48,900), maxH=Math.min(innerHeight-220,650);
+  const ratio=Math.min(maxW/cropImage.naturalWidth,maxH/cropImage.naturalHeight,1);
+  c.width=Math.max(1,Math.round(cropImage.naturalWidth*ratio));c.height=Math.max(1,Math.round(cropImage.naturalHeight*ratio));
+  c.getContext('2d').drawImage(cropImage,0,0,c.width,c.height);
+  const bounds=detectImageBounds(c);
+  cropPoints=mode==='auto'?[[bounds[0],bounds[1]],[bounds[2],bounds[1]],[bounds[2],bounds[3]],[bounds[0],bounds[3]]]:[[0,0],[c.width,0],[c.width,c.height],[0,c.height]];
+  $('imageCropTitle').textContent=mode==='auto'?'Automatic crop':'Free perspective crop';
+  $('imageCropHint').textContent=mode==='auto'?'Detected image boundaries. Adjust the corners if needed, then apply.':'Drag each corner independently to outline the area. The result will be straightened into a rectangle.';
+  $('imageCropDialog').hidden=false;renderCropOverlay();
+}
+function renderCropOverlay(){
+  const svg=$('imageCropOverlay'),c=$('imageCropCanvas');svg.setAttribute('viewBox',`0 0 ${c.width} ${c.height}`);svg.replaceChildren();
+  const ns='http://www.w3.org/2000/svg',poly=document.createElementNS(ns,'polygon');
+  poly.setAttribute('points',cropPoints.map(p=>p.join(',')).join(' '));poly.setAttribute('fill','rgba(49,95,232,.13)');poly.setAttribute('stroke','#315fe8');poly.setAttribute('stroke-width',Math.max(2,c.width/300));svg.append(poly);
+  cropPoints.forEach((p,i)=>{const g=document.createElementNS(ns,'circle');g.setAttribute('cx',p[0]);g.setAttribute('cy',p[1]);g.setAttribute('r',Math.max(7,c.width/65));g.setAttribute('fill','#fff');g.setAttribute('stroke','#315fe8');g.setAttribute('stroke-width',Math.max(2,c.width/280));g.style.cursor='grab';g.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();g.setPointerCapture(e.pointerId);const rect=svg.getBoundingClientRect();const move=ev=>{cropPoints[i]=[Math.max(0,Math.min(c.width,(ev.clientX-rect.left)*c.width/rect.width)),Math.max(0,Math.min(c.height,(ev.clientY-rect.top)*c.height/rect.height))];renderCropOverlay();};g.addEventListener('pointermove',move);g.addEventListener('pointerup',()=>g.removeEventListener('pointermove',move),{once:true});});svg.append(g);});
+}
+$('imageCropCancel').onclick=closeCrop;
+$('imageCropApply').onclick=async()=>{
+  try{
+    const src=document.createElement('canvas');src.width=cropImage.naturalWidth;src.height=cropImage.naturalHeight;src.getContext('2d').drawImage(cropImage,0,0);
+    const sx=cropImage.naturalWidth/$('imageCropCanvas').width,sy=cropImage.naturalHeight/$('imageCropCanvas').height;
+    const pts=cropPoints.map(([x,y])=>[x*sx,y*sy]);
+    const out=perspectiveWarp(src,pts),blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
+    if(!blob)throw Error('Could not create the cropped image.');
+    cropItem.bytes=new Uint8Array(await blob.arrayBuffer());cropItem.mime='image/png';cropItem.url=URL.createObjectURL(blob);
+    cropItem.ar=out.height/out.width;cropItem.w=Math.min(cropItem.w,1-cropItem.x);cropItem.h=cropItem.w*cropItem.ar*vis.width/vis.height;
+    if(cropItem.y+cropItem.h>1)cropItem.y=Math.max(0,1-cropItem.h);
+    const im=cropItem.el.querySelector('img');im.src=cropItem.url;place(cropItem);closeCrop();$('emsg').textContent='Image crop applied. Choose Done to keep it in the PDF.';
+  }catch(err){$('emsg').textContent=err.message||'Unable to crop this image.';}
+};
