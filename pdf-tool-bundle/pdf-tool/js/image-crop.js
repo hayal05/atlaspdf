@@ -16,7 +16,7 @@ let previewScale = 1;
 function status(message,error=false){const el=$('imageCropWorkspaceStatus');el.textContent=message;el.classList.toggle('error',error);}
 function setHomeState(){const conversion=$('conversionWorkspace'),pdfWorkspace=$('documentWorkspace');const active=!workspace.hidden;document.body.classList.toggle('image-crop-workspace-active',active);if(active){$('homeHub').hidden=true;if(conversion)conversion.hidden=true;if(pdfWorkspace)pdfWorkspace.hidden=true;}}
 function openWorkspace(){workspace.hidden=false;setHomeState();status('Choose an image to begin.');}
-function closeWorkspace(){workspace.hidden=true;document.body.classList.remove('image-crop-workspace-active');sourceImage=null;points=[];picker.value='';wrap.hidden=true;empty.hidden=false;setControls(false);$('imageCropFileName').textContent='Upload an image to begin';$('imageCropDimensions').textContent='No image selected';}
+function closeWorkspace(){workspace.hidden=true;document.body.classList.remove('image-crop-workspace-active');$('homeHub').hidden=false;sourceImage=null;points=[];picker.value='';wrap.hidden=true;empty.hidden=false;setControls(false);$('imageCropFileName').textContent='Upload an image to begin';$('imageCropDimensions').textContent='No image selected';}
 function setControls(enabled){for(const id of ['imageCropAuto','imageCropFree','imageCropOriginal','imageCropMagic','imageCropApplyWorkspace','imageCropDownload','imageCropDownloadTop'])$(id).disabled=!enabled;}
 function drawImagePreview(){
  if(!sourceImage)return;
@@ -107,4 +107,4 @@ $('imageCropDownload').onclick=downloadImage;$('imageCropDownloadTop').onclick=d
 picker.addEventListener('change',async()=>{const file=picker.files?.[0];picker.value='';if(file)await loadImage(file);});
 stage.addEventListener('dragover',e=>{e.preventDefault();stage.classList.add('dragover');});stage.addEventListener('dragleave',()=>stage.classList.remove('dragover'));
 stage.addEventListener('drop',async e=>{e.preventDefault();stage.classList.remove('dragover');const file=e.dataTransfer.files?.[0];if(file)await loadImage(file);});
-document.querySelectorAll('[data-home-tool="image-crop"]').forEach(button=>button.addEventListener('click',openWorkspace));
+window.AtlasPDFOpenImageCrop=openWorkspace;
