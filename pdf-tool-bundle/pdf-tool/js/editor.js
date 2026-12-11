@@ -366,8 +366,14 @@ async function openImageCrop(mode){
 function renderCropOverlay(){
   const svg=$('imageCropOverlay'),c=$('imageCropCanvas');svg.setAttribute('viewBox',`0 0 ${c.width} ${c.height}`);svg.replaceChildren();
   const ns='http://www.w3.org/2000/svg',poly=document.createElementNS(ns,'polygon');
-  poly.setAttribute('points',cropPoints.map(p=>p.join(',')).join(' '));poly.setAttribute('fill','rgba(49,95,232,.13)');poly.setAttribute('stroke','#315fe8');poly.setAttribute('stroke-width',Math.max(2,c.width/300));svg.append(poly);
-  cropPoints.forEach((p,i)=>{const g=document.createElementNS(ns,'circle');g.setAttribute('cx',p[0]);g.setAttribute('cy',p[1]);g.setAttribute('r',Math.max(7,c.width/65));g.setAttribute('fill','#fff');g.setAttribute('stroke','#315fe8');g.setAttribute('stroke-width',Math.max(2,c.width/280));g.style.cursor='grab';g.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();g.setPointerCapture(e.pointerId);const rect=svg.getBoundingClientRect();const move=ev=>{cropPoints[i]=[Math.max(0,Math.min(c.width,(ev.clientX-rect.left)*c.width/rect.width)),Math.max(0,Math.min(c.height,(ev.clientY-rect.top)*c.height/rect.height))];renderCropOverlay();};g.addEventListener('pointermove',move);g.addEventListener('pointerup',()=>g.removeEventListener('pointermove',move),{once:true});});svg.append(g);});
+  poly.setAttribute('fill','rgba(49,95,232,.13)');poly.setAttribute('stroke','#315fe8');poly.setAttribute('stroke-width',Math.max(2,c.width/300));svg.append(poly);
+  const handles=cropPoints.map(()=>{const g=document.createElementNS(ns,'circle');g.setAttribute('r',Math.max(7,c.width/65));g.setAttribute('fill','#fff');g.setAttribute('stroke','#315fe8');g.setAttribute('stroke-width',Math.max(2,c.width/280));g.style.cursor='grab';svg.append(g);return g;});
+  let active=-1;
+  const update=()=>{poly.setAttribute('points',cropPoints.map(p=>p.join(',')).join(' '));cropPoints.forEach((p,i)=>{handles[i].setAttribute('cx',p[0]);handles[i].setAttribute('cy',p[1]);});};
+  handles.forEach((g,i)=>g.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();active=i;g.setPointerCapture(e.pointerId);}));
+  svg.onpointermove=e=>{if(active<0)return;const rect=svg.getBoundingClientRect();cropPoints[active]=[Math.max(0,Math.min(c.width,(e.clientX-rect.left)*c.width/rect.width)),Math.max(0,Math.min(c.height,(e.clientY-rect.top)*c.height/rect.height))];update();};
+  svg.onpointerup=svg.onpointercancel=()=>{active=-1;};
+  update();
 }
 $('imageCropCancel').onclick=closeCrop;
 $('imageCropApply').onclick=async()=>{
