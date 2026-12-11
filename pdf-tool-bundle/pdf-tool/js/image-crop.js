@@ -16,7 +16,8 @@ let previewScale = 1;
 function status(message,error=false){const el=$('imageCropWorkspaceStatus');el.textContent=message;el.classList.toggle('error',error);}
 function setHomeState(){const conversion=$('conversionWorkspace'),pdfWorkspace=$('documentWorkspace');const active=!workspace.hidden;document.body.classList.toggle('image-crop-workspace-active',active);if(active){$('homeHub').hidden=true;if(conversion)conversion.hidden=true;if(pdfWorkspace)pdfWorkspace.hidden=true;}}
 function openWorkspace(){workspace.hidden=false;setHomeState();status('Choose an image to begin.');}
-function closeWorkspace(){workspace.hidden=true;document.body.classList.remove('image-crop-workspace-active');$('homeHub').hidden=false;sourceImage=null;points=[];picker.value='';wrap.hidden=true;empty.hidden=false;setControls(false);$('imageCropFileName').textContent='Upload an image to begin';$('imageCropDimensions').textContent='No image selected';}
+function releaseCurrentImage(){if(sourceImage?.src?.startsWith('blob:'))URL.revokeObjectURL(sourceImage.src);}
+function closeWorkspace(){releaseCurrentImage();workspace.hidden=true;document.body.classList.remove('image-crop-workspace-active');$('homeHub').hidden=false;sourceImage=null;points=[];picker.value='';wrap.hidden=true;empty.hidden=false;setControls(false);$('imageCropFileName').textContent='Upload an image to begin';$('imageCropDimensions').textContent='No image selected';}
 function setControls(enabled){for(const id of ['imageCropAuto','imageCropFree','imageCropOriginal','imageCropMagic','imageCropApplyWorkspace','imageCropDownload','imageCropDownloadTop'])$(id).disabled=!enabled;}
 function drawImagePreview(){
  if(!sourceImage)return;
@@ -86,7 +87,7 @@ async function applyCrop(){
  const full=document.createElement('canvas');full.width=sourceImage.naturalWidth;full.height=sourceImage.naturalHeight;full.getContext('2d').drawImage(sourceImage,0,0);
  const sx=sourceImage.naturalWidth/canvas.width,sy=sourceImage.naturalHeight/canvas.height;
  const result=perspectiveWarp(full,points.map(([x,y])=>[x*sx,y*sy]));
- sourceImage=new Image();sourceImage.src=result.toDataURL('image/png');await sourceImage.decode();
+ const previousSource=sourceImage;sourceImage=new Image();sourceImage.src=result.toDataURL('image/png');await sourceImage.decode();if(previousSource?.src?.startsWith('blob:'))URL.revokeObjectURL(previousSource.src);
  appearance='original';drawImagePreview();setCropMode('auto');status('Crop applied. You can crop again, enhance the image, or download it.');
  }catch(err){status(err.message||'Unable to crop this image.',true);}
 }
