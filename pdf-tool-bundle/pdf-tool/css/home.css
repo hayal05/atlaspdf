@@ -185,6 +185,7 @@ body.conversion-workspace-active .site-footer{display:none!important}
 @media(max-width:680px){.conversion-workspace{padding-top:12px}.conversion-workspace-heading{align-items:flex-start}.conversion-file-heading h2{font-size:18px}.conversion-file-heading p{max-width:55vw}.conversion-toolbar{display:none}.conversion-workspace-grid{grid-template-columns:1fr;min-height:0}.conversion-preview-stage{min-height:360px;padding:14px}.conversion-settings-panel{padding:16px}.conversion-privacy-note{margin-top:0}.conversion-settings-panel{gap:12px}}
 
 /* Standalone image cropping workspace. */
+body.image-crop-workspace-active .top-actions,
 body.image-crop-workspace-active #uploadZone,
 body.image-crop-workspace-active .documents-section,
 body.image-crop-workspace-active .site-footer{display:none!important}
