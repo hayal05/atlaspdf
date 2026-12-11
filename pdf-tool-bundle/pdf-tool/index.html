@@ -281,7 +281,7 @@
     <strong class="editor-title">Edit PDF page</strong>
     <button id="eimg">＋ Picture</button><button id="etxt">＋ Text</button><button id="ehighlight" type="button" aria-pressed="false">▰ Highlight</button><button id="erectangle" type="button" aria-pressed="false">□ Rectangle</button><button id="efreehand" type="button" aria-pressed="false">✎ Draw</button>
     <span id="eannctl" hidden><label>Color <input id="eanncol" type="color" value="#ffdf45"></label></span>
-    <span id="eimgctl" hidden><label>Opacity <input id="eop" type="range" min="0.1" max="1" step="0.05"></label><button id="eautoCrop" type="button">Auto crop</button><button id="efreeCrop" type="button">Free crop</button></span>
+    <span id="eimgctl" hidden><label>Opacity <input id="eop" type="range" min="0.1" max="1" step="0.05"></label><button id="eoriginal" type="button" class="image-appearance active" aria-pressed="true">Original</button><button id="emagicColor" type="button" class="image-appearance" aria-pressed="false">Magic Color</button><button id="eautoCrop" type="button">Auto crop</button><button id="efreeCrop" type="button">Free crop</button></span>
     <span id="etxtctl" hidden><label>Size <input id="esz" type="number" min="4" max="300" style="width:64px"></label> <label>Color <input id="ecol" type="color"></label><button id="etxtbold" type="button" aria-pressed="false" title="Bold text"><strong>B</strong></button><button id="etxtitalic" type="button" aria-pressed="false" title="Italic text"><em>I</em></button><button id="etxtunderline" type="button" aria-pressed="false" title="Underline text"><u>U</u></button><button id="etxtstrike" type="button" aria-pressed="false" title="Strikethrough text"><s>S</s></button><label>Font <select id="etxtfont"><option value="Helvetica">Helvetica</option><option value="Times">Times New Roman</option><option value="Courier">Courier New</option></select></label> <label>Align <select id="etxtalign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label></span>
     <button id="edel" hidden>Delete item</button><span id="emsg"></span><button id="edone" class="button button-primary">Done</button>
   </div>
@@ -312,6 +312,8 @@
 #imageCropApply{border-color:#315fe8;background:#315fe8;color:#fff}
 #eimgctl button{min-height:30px;padding:0 9px;border:1px solid #dce4f0;border-radius:8px;background:#f8faff;color:#365fe5;font-size:11px;font-weight:700}
 @media(max-width:640px){.image-crop-card{padding:12px}.image-crop-stage{margin:12px 0}.image-crop-stage canvas{max-height:62vh}.image-crop-stage svg{max-height:62vh}}
+#eimgctl .image-appearance{border-color:#dce4f0;background:#f8faff;color:#53647e}
+#eimgctl .image-appearance.active{border-color:#315fe8;background:#eaf0ff;color:#244fc9;box-shadow:inset 0 0 0 1px #315fe8}
 </style>
 </body>
 </html>
