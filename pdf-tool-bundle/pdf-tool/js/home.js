@@ -60,6 +60,7 @@ document.querySelectorAll('[data-home-tool]').forEach(button => {
     if (tool === 'ocr') { window.AtlasPDFOpenOCR?.(); return; }
     if (tool === 'sign') { window.AtlasPDFOpenSign?.(); return; }
     if (tool === 'protect') { window.AtlasPDFOpenProtect?.(); return; }
+    if (tool === 'image-crop') { window.AtlasPDFOpenImageCrop?.(); return; }
     pendingTool = tool === 'merge' ? null : tool;
     picker.multiple = tool === 'merge';
     picker.click();
