@@ -24,7 +24,7 @@ export async function pasteClipboardToPage(p) {
 }
 
 export async function openEditor(p, done) {
-  cur = p; p.items ||= []; sel = null; onDone = done; annotationMode = null; updateAnnotationButtons();
+  cur = p; p.items ||= []; sel = null; onDone = done; annotationMode = null; healingActive=false; healingTouched=false; if(healingCanvas){healingCanvas.remove();healingCanvas=null;healingCtx=null;} updateAnnotationButtons();
   const pg = await p.file.doc.getPage(p.idx + 1), rot = (pg.rotate + p.rot) % 360;
   vis = pg.getViewport({ scale: 1, rotation: rot });
   const w = Math.max(200, Math.min(760, innerWidth - 32, (innerHeight - 130) * vis.width / vis.height));
@@ -39,6 +39,7 @@ export async function openEditor(p, done) {
   p.items.forEach(mount);
   select(null);
   await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+  setupHealingCanvas(); bindHealingCanvas();
 }
 
 function close() {
@@ -185,6 +186,60 @@ async function applyImageAppearance(mode) {
   }
 }
 
+
+// Healing brush: locally clones nearby pixels into a feathered transparent patch.
+// The patch is exported as a page-sized transparent PNG overlay, preserving the
+// underlying PDF unless a healing stroke has actually been made.
+let healingActive = false, healingCanvas = null, healingCtx = null, healingTouched = false, healingPointer = false;
+function setupHealingCanvas() {
+  const stage=$('stage');
+  if(!healingCanvas){ healingCanvas=document.createElement('canvas'); healingCanvas.id='ehealingcanvas'; healingCanvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:4;display:none;touch-action:none;'; stage.append(healingCanvas); }
+  healingCanvas.width=$('ecanvas').width; healingCanvas.height=$('ecanvas').height;
+  healingCtx=healingCanvas.getContext('2d');
+  healingCanvas.style.display=healingActive?'block':'none';
+  healingCanvas.style.pointerEvents=healingActive?'auto':'none';
+}
+function setHealingMode(on){
+  healingActive=!!on; annotationMode=null; updateAnnotationButtons();
+  if(healingActive) setupHealingCanvas();
+  if(healingCanvas){healingCanvas.style.display=healingActive?'block':'none';healingCanvas.style.pointerEvents=healingActive?'auto':'none';}
+  $('eheal').classList.toggle('active',healingActive);$('eheal').setAttribute('aria-pressed',String(healingActive));
+  $('ehealctl').hidden=!healingActive;
+  $('emsg').textContent=healingActive?'Brush over the unwanted area. Nearby pixels are feathered in.':'';
+}
+function healDab(clientX,clientY){
+  const rect=healingCanvas.getBoundingClientRect(), sx=healingCanvas.width/rect.width, sy=healingCanvas.height/rect.height;
+  const x=(clientX-rect.left)*sx,y=(clientY-rect.top)*sy,r=Math.max(6,+$('ehealsize').value/2*sx),d=Math.max(12,Math.round(r*2));
+  const src=$('ecanvas'), scratch=document.createElement('canvas');scratch.width=d;scratch.height=d;
+  const sc=scratch.getContext('2d');
+  // Sample a nearby region offset opposite the stroke, avoiding the painted target.
+  const ox=Math.max(0,Math.min(src.width-d,x-d-r*0.85)), oy=Math.max(0,Math.min(src.height-d,y-d));
+  sc.drawImage(src,ox,oy,d,d,0,0,d,d);
+  const mask=document.createElement('canvas');mask.width=d;mask.height=d;
+  const mc=mask.getContext('2d'),g=mc.createRadialGradient(d/2,d/2,d*.22,d/2,d/2,d*.5);
+  g.addColorStop(0,'rgba(255,255,255,0.94)');g.addColorStop(.72,'rgba(255,255,255,0.78)');g.addColorStop(1,'rgba(255,255,255,0)');
+  mc.fillStyle=g;mc.fillRect(0,0,d,d);sc.globalCompositeOperation='destination-in';sc.drawImage(mask,0,0);
+  healingCtx.drawImage(scratch,Math.max(0,Math.min(src.width-d,x-d/2)),Math.max(0,Math.min(src.height-d,y-d/2)));
+  healingTouched=true;
+}
+function bindHealingCanvas(){
+  if(!healingCanvas)return;
+  healingCanvas.onpointerdown=e=>{if(!healingActive)return;e.preventDefault();healingPointer=true;healingCanvas.setPointerCapture?.(e.pointerId);healDab(e.clientX,e.clientY);};
+  healingCanvas.onpointermove=e=>{if(!healingPointer||!healingActive)return;e.preventDefault();healDab(e.clientX,e.clientY);};
+  const end=()=>{healingPointer=false;};healingCanvas.onpointerup=end;healingCanvas.onpointercancel=end;
+}
+function finalizeHealingOverlay(){
+  if(!healingTouched||!healingCanvas)return;
+  const bytesCanvas=document.createElement('canvas');bytesCanvas.width=healingCanvas.width;bytesCanvas.height=healingCanvas.height;
+  bytesCanvas.getContext('2d').drawImage(healingCanvas,0,0);
+  const blobUrlCanvas=bytesCanvas;
+  const blob=blobUrlCanvas.toDataURL('image/png'), raw=atob(blob.split(',')[1]), bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+  cur.items.unshift({type:'image',bytes,mime:'image/png',url,originalBytes:new Uint8Array(bytes),originalMime:'image/png',appearance:'original',ar:vis.height/vis.width,x:0,y:0,w:1,h:1,opacity:1});
+  healingTouched=false;
+}
+
 function addText() {
   const it = { type: 'text', text: 'Text', size: 18, color: '#000000', fontFamily: 'Helvetica', x: 0.1, y: 0.1, w: 0.2, h: 0.04 };
   cur.items.push(it); mount(it); select(it);
@@ -192,6 +247,7 @@ function addText() {
 }
 
 $('eimg').onclick = () => $('epick').click();
+$('eheal').onclick = () => { if(!healingCanvas){setupHealingCanvas();bindHealingCanvas();} setHealingMode(!healingActive); };
 $('eoriginal').onclick = () => applyImageAppearance('original');
 $('emagicColor').onclick = () => applyImageAppearance('magic');
 $('eautoCrop').onclick = () => openImageCrop('auto');
@@ -199,7 +255,7 @@ $('efreeCrop').onclick = () => openImageCrop('manual');
 $('imageCropCancelBottom').onclick = closeCrop;
 $('epick').onchange = e => { if (e.target.files[0]) addImage(e.target.files[0]); e.target.value = ''; };
 $('etxt').onclick = addText;
-$('edone').onclick = close;
+$('edone').onclick = () => { finalizeHealingOverlay(); close(); };
 $('edel').onclick = () => { cur.items = cur.items.filter(i => i !== sel); sel.el.remove(); select(null); };
 function updateAnnotationButtons() {
   for (const [id, mode] of [['ehighlight','highlight'],['erectangle','rectangle'],['efreehand','path']]) {
